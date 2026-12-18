@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"log"
 	"net"
@@ -323,6 +324,53 @@ var (
 	contador   int
 )
 
+// ---------- caché de información de videos ----------
+
+const vigenciaInfo = 3 * time.Hour
+
+var (
+	cacheInfo   = map[string]infoGuardada{}
+	cacheInfoMu sync.Mutex
+)
+
+type infoGuardada struct {
+	cuando time.Time
+	res    map[string]any
+}
+
+func rutaInfo(url string) string {
+	h := fnv.New64a()
+	h.Write([]byte(url))
+	return filepath.Join(dirApp, "info", fmt.Sprintf("%x.json", h.Sum64()))
+}
+
+func guardarInfo(url string, crudo []byte, res map[string]any) {
+	os.MkdirAll(filepath.Join(dirApp, "info"), 0755)
+	os.WriteFile(rutaInfo(url), crudo, 0644)
+	cacheInfoMu.Lock()
+	cacheInfo[url] = infoGuardada{time.Now(), res}
+	cacheInfoMu.Unlock()
+}
+
+func infoEnCache(url string) (map[string]any, bool) {
+	cacheInfoMu.Lock()
+	defer cacheInfoMu.Unlock()
+	g, ok := cacheInfo[url]
+	if !ok || time.Since(g.cuando) > vigenciaInfo {
+		return nil, false
+	}
+	return g.res, true
+}
+
+func archivoInfoVigente(url string) (string, bool) {
+	f := rutaInfo(url)
+	st, err := os.Stat(f)
+	if err != nil || time.Since(st.ModTime()) > vigenciaInfo {
+		return "", false
+	}
+	return f, true
+}
+
 // Para cada altura disponible estima el peso del archivo final (video elegido + mejor audio).
 func calidadesDe(i map[string]any) ([]map[string]any, int) {
 	fs, _ := i["formats"].([]any)
@@ -415,6 +463,12 @@ func ejecutar(t *Trabajo, url, calidad, cookies, destino string) {
 		os.MkdirAll(dir, 0755)
 	}
 	a := argsBase(cookies)
+	if f, ok := archivoInfoVigente(url); ok {
+		// la descarga empieza al instante: no vuelve a consultar el video
+		// (si los enlaces vencieron, yt-dlp lo vuelve a buscar solo)
+		a = append(a, "--load-info-json", f)
+	}
+	a = append(a, "--concurrent-fragments", "4")
 	a = append(a, "-o", filepath.Join(dir, "%(title)s.%(ext)s"),
 		"--windows-filenames", "--trim-filenames", "120",
 		"--newline", "--progress", "--no-simulate",
@@ -561,11 +615,17 @@ func rutas() *http.ServeMux {
 			jsonR(w, 400, map[string]string{"error": "Pega un enlace válido (debe empezar con http)."})
 			return
 		}
-		a := append(argsBase(d["cookies"]), "-J", "--", u)
+		if r, ok := infoEnCache(u); ok {
+			jsonR(w, 200, r)
+			return
+		}
+		a := append(argsBase(d["cookies"]), "-J", "--extractor-args", "youtube:skip=translated_subs", "--", u)
 		var errBuf bytes.Buffer
 		c := comando(a...)
 		c.Stderr = &errBuf
+		inicio := time.Now()
 		out, err := c.Output()
+		log.Printf("info en %v: %s", time.Since(inicio).Round(time.Millisecond), u)
 		if err != nil {
 			jsonR(w, 400, map[string]string{"error": errorLegible(errBuf.String())})
 			return
@@ -590,8 +650,10 @@ func rutas() *http.ServeMux {
 		if titulo == "" {
 			titulo = "Video"
 		}
-		jsonR(w, 200, map[string]any{"titulo": titulo, "miniatura": str("thumbnail"), "duracion": i["duration"],
-			"autor": autor, "sitio": str("extractor_key"), "maxAltura": max, "calidades": calidades})
+		res := map[string]any{"titulo": titulo, "miniatura": str("thumbnail"), "duracion": i["duration"],
+			"autor": autor, "sitio": str("extractor_key"), "maxAltura": max, "calidades": calidades}
+		guardarInfo(u, out, res)
+		jsonR(w, 200, res)
 	})
 	m.HandleFunc("POST /api/descargar", func(w http.ResponseWriter, r *http.Request) {
 		d := leer(r)
@@ -814,6 +876,7 @@ func main() {
 			log.Fatalf("no se pudo abrir el puerto %d: %v", puerto, err)
 		}
 		os.RemoveAll(filepath.Join(dirApp, "temp"))
+		os.RemoveAll(filepath.Join(dirApp, "info"))
 		go preparar()
 		go apagadoPorInactividad()
 		log.Printf("motor iniciado en 127.0.0.1:%d", puerto)

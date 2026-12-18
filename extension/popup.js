@@ -41,6 +41,27 @@
   $("reintentar").onclick = function () { revisarMotor().then(function (ok) { if (ok) cargarInfo(true); }); };
 
   // ---------- consulta del video ----------
+  var tituloTab = "", urlTab = "";
+  function idYoutube(u) {
+    if (plataforma(u) !== "YouTube") return "";
+    var m = /(?:[?&]v=|youtu\.be\/|shorts\/|live\/|embed\/)([A-Za-z0-9_-]{11})/.exec(u);
+    return m ? m[1] : "";
+  }
+  // Vista previa al instante (título de la pestaña y miniatura de YouTube) mientras el motor busca las calidades
+  function previa(url) {
+    var id = idYoutube(url), plat = plataforma(url);
+    var t = url === urlTab && tituloTab ? tituloTab.replace(/^\(\d+\)\s*/, "").replace(/ [-–] YouTube$/, "") : "";
+    return { titulo: t || (plat ? "Video de " + plat : "Video"), miniatura: id ? "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg" : "",
+      autor: "", duracion: 0, calidades: null, previa: true };
+  }
+  function mostrarInfo(i) {
+    $("titulo").textContent = i.titulo;
+    $("autor").textContent = [i.autor, tiempo(i.duracion)].filter(Boolean).join(" · ");
+    if (i.miniatura) { if ($("mini").getAttribute("src") !== i.miniatura) $("mini").src = i.miniatura; ver("mini", true); } else ver("mini", false);
+    ver("cargando", false); ver("cargandoTexto", false); ver("detalle", true);
+    pintarOpciones();
+  }
+  var reloj;
   function cargarInfo(forzar) {
     var url = $("url").value.trim();
     var plat = plataforma(url);
@@ -48,29 +69,39 @@
     if (!/^https?:\/\//.test(url)) { ver("tarjeta", false); return; }
     if (!motorListo) return;
     if (url === buscando && !forzar) return;
-    buscando = url; info = null;
-    ver("tarjeta", true); ver("cargando", true); ver("cargandoTexto", true); ver("detalle", false); ver("errorInfo", false);
+    buscando = url;
+    ver("tarjeta", true); ver("errorInfo", false); $("descargar").disabled = false;
+    info = previa(url);
+    mostrarInfo(info);
+    var inicio = Date.now();
+    clearInterval(reloj);
+    var estado = function () {
+      var s = Math.round((Date.now() - inicio) / 1000);
+      $("estadoCal").textContent = "Detectando calidades… " + s + " s" + (s >= 6 ? " · ya puedes descargar" : "");
+    };
+    estado(); ver("estadoCal", true); reloj = setInterval(estado, 1000);
     chrome.storage.local.get({ cookies: "" }, function (o) {
       api("/api/info", { url: url, cookies: o.cookies }).then(function (i) {
         if (buscando !== url) return;
+        clearInterval(reloj); ver("estadoCal", false);
         info = i;
         if (!plat && i.sitio) { $("plataforma").textContent = i.sitio; ver("plataforma", true); }
-        $("titulo").textContent = i.titulo;
-        $("autor").textContent = [i.autor, tiempo(i.duracion)].filter(Boolean).join(" · ");
-        if (i.miniatura) { $("mini").src = i.miniatura; ver("mini", true); } else ver("mini", false);
-        ver("cargando", false); ver("cargandoTexto", false); ver("detalle", true);
-        pintarOpciones();
+        mostrarInfo(i);
       }).catch(function (e) {
         if (buscando !== url) return;
+        clearInterval(reloj); ver("estadoCal", false);
         if (e.apagado) { revisarMotor(); return; }
-        ver("cargando", false); ver("cargandoTexto", false);
         $("errorInfo").textContent = e.message; ver("errorInfo", true);
+        $("descargar").disabled = true;
       });
     });
   }
 
   // ---------- opciones de calidad ----------
   function opcionesMp4() {
+    if (info && info.previa) {
+      return [1080, 720, 480, 360, 240, 144].map(function (h) { return { calidad: String(h), etiqueta: h + "p", sub: "", hd: h >= 720 }; });
+    }
     var c = (info && info.calidades) || [];
     if (!c.length) return [{ calidad: "mejor", etiqueta: "Mejor", sub: "calidad", hd: false }];
     return c.map(function (q) {
@@ -217,7 +248,7 @@
   mostrarAviso("Encendiendo el motor…", "Un momento.", null, false);
   chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
     var t = tabs && tabs[0];
-    if (t && t.url && /^https?:/.test(t.url)) $("url").value = t.url;
+    if (t && t.url && /^https?:/.test(t.url)) { $("url").value = t.url; urlTab = t.url; tituloTab = t.title || ""; }
     revisarMotor().then(function (ok) { if (ok) cargarInfo(); else cargarPlataforma(); });
   });
   function cargarPlataforma() {
