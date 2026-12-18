@@ -93,5 +93,13 @@ object Historial {
     @Synchronized
     fun siguiente(): Descarga? = _lista.value.lastOrNull { it.estado == "en_cola" }
 
+    /** Toma la descarga en espera más antigua y la marca como iniciada (seguro entre hilos). */
+    @Synchronized
+    fun tomarSiguiente(): Descarga? {
+        val d = siguiente() ?: return null
+        actualizar(d.id) { it.copy(estado = "descargando", progreso = 0f, detalle = "Conectando…") }
+        return d
+    }
+
     fun buscar(id: String) = _lista.value.firstOrNull { it.id == id }
 }

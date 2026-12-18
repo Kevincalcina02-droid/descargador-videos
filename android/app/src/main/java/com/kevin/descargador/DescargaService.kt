@@ -18,18 +18,19 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Servicio que procesa la cola de descargas, aunque la app esté cerrada. */
 class DescargaService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val trabajando = AtomicBoolean(false)
+    private val trabajadores = AtomicInteger(0)
     private var ultimaNotif = 0L
 
     companion object {
         private const val CANAL = "descargas"
         private const val ID_PROGRESO = 1
+        private const val MAX_SIMULTANEAS = 2
         private val cancelados: MutableSet<String> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
 
         fun encolar(ctx: Context, info: InfoVideo, formato: String, calidad: String, etiqueta: String) {
@@ -76,26 +77,32 @@ class DescargaService : Service() {
             startForeground(ID_PROGRESO, n)
         }
         intent?.getStringExtra("cancelar")?.let { cancelar(this, it) }
-        arrancar()
+        repeat(MAX_SIMULTANEAS) { arrancar() }
         return START_NOT_STICKY
     }
 
+    /** Hasta 2 descargas a la vez. */
     private fun arrancar() {
-        if (!trabajando.compareAndSet(false, true)) return
+        while (true) {
+            val n = trabajadores.get()
+            if (n >= MAX_SIMULTANEAS) return
+            if (trabajadores.compareAndSet(n, n + 1)) break
+        }
         scope.launch {
             val ok = App.motorListo.await()
-            while (ok) {
-                val d = Historial.siguiente() ?: break
-                ejecutar(d)
-            }
-            if (!ok) {
+            if (ok) {
+                while (true) {
+                    val d = Historial.tomarSiguiente() ?: break
+                    ejecutar(d)
+                }
+            } else {
                 Historial.lista.value.filter { it.estado == "en_cola" }.forEach { d ->
                     Historial.actualizar(d.id) { it.copy(estado = "error", error = "El motor no pudo iniciar.") }
                 }
             }
-            trabajando.set(false)
+            val quedan = trabajadores.decrementAndGet()
             if (Historial.siguiente() != null) arrancar()
-            else {
+            else if (quedan == 0) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -103,7 +110,6 @@ class DescargaService : Service() {
     }
 
     private suspend fun ejecutar(d: Descarga) {
-        Historial.actualizar(d.id) { it.copy(estado = "descargando", progreso = 0f, detalle = "Conectando…") }
         val velocidad = Regex("at\\s+([\\d.]+\\s*[KMG]?i?B/s)")
         try {
             val (uri, nombre, tamano) = Motor.descargar(this, d) { p, eta, linea ->
@@ -117,7 +123,9 @@ class DescargaService : Service() {
                 val ahora = System.currentTimeMillis()
                 if (ahora - ultimaNotif > 700) {
                     ultimaNotif = ahora
-                    mostrar(ID_PROGRESO, notifProgreso(d.titulo, d.id, p, det))
+                    val enCurso = Historial.lista.value.count { it.activa }
+                    val titulo = if (enCurso > 1) "$enCurso descargas · ${d.titulo}" else d.titulo
+                    mostrar(ID_PROGRESO, notifProgreso(titulo, d.id, p, det))
                 }
             }
             if (cancelados.remove(d.id)) throw Exception("cancelada")
@@ -125,6 +133,8 @@ class DescargaService : Service() {
                 it.copy(estado = "listo", progreso = 100f, uri = uri.toString(), nombre = nombre, tamano = tamano, detalle = "")
             }
             notifLista(d, uri, nombre)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             val cancelada = cancelados.remove(d.id) || e.message == "cancelada"
             Historial.actualizar(d.id) {

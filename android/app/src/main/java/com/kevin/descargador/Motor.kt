@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Log
 import android.webkit.MimeTypeMap
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -24,26 +25,64 @@ data class InfoVideo(
     val autor: String,
     val sitio: String,
     val calidades: List<Calidad>,
+    /** false = vista previa rápida (todavía sin calidades de yt-dlp) */
+    val completa: Boolean = true,
 )
 
 /** Envoltorio sobre yt-dlp (incluido en la app). */
 object Motor {
 
-    suspend fun info(url: String): InfoVideo = withContext(Dispatchers.IO) {
-        val req = YoutubeDLRequest(url)
-        req.addOption("--dump-single-json")
+    // Información ya consultada (válida 3 horas): evita repetir la búsqueda
+    private val memoria = object : LinkedHashMap<String, Pair<Long, InfoVideo>>(16, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Pair<Long, InfoVideo>>?) = size > 30
+    }
+    private const val VIGENCIA = 3L * 3600 * 1000
+
+    fun enCache(url: String): InfoVideo? = synchronized(memoria) {
+        memoria[url.trim()]?.takeIf { System.currentTimeMillis() - it.first < VIGENCIA }?.second
+    }
+
+    /** Carpeta de caché de yt-dlp: guarda el reproductor de YouTube y los desafíos resueltos. */
+    private fun dirCache(ctx: Context) = File(ctx.filesDir, "ytdlp-cache").apply { mkdirs() }
+
+    /** JSON completo del video, para que la descarga no repita la búsqueda. */
+    private fun archivoInfo(ctx: Context, url: String) =
+        File(File(ctx.cacheDir, "info").apply { mkdirs() }, Integer.toHexString(url.trim().hashCode()) + ".json")
+
+    fun limpiarInfoVieja(ctx: Context) {
+        File(ctx.cacheDir, "info").listFiles()?.forEach {
+            if (System.currentTimeMillis() - it.lastModified() > VIGENCIA) it.delete()
+        }
+    }
+
+    private fun opcionesComunes(ctx: Context, req: YoutubeDLRequest) {
         req.addOption("--no-playlist")
         req.addOption("--no-warnings")
+        req.addOption("--cache-dir", dirCache(ctx).absolutePath)
+        req.addOption("--socket-timeout", "20")
+    }
+
+    suspend fun info(ctx: Context, url: String): InfoVideo = withContext(Dispatchers.IO) {
+        val u = url.trim()
+        enCache(u)?.let { return@withContext it }
+        val inicio = System.currentTimeMillis()
+        val req = YoutubeDLRequest(u)
+        opcionesComunes(ctx, req)
+        req.addOption("--dump-single-json")
+        // la lista de subtítulos traducidos agranda mucho la respuesta y no se usa
+        req.addOption("--extractor-args", "youtube:skip=translated_subs")
         val resp = try {
             YoutubeDL.getInstance().execute(req)
         } catch (e: Exception) {
+            Log.w("Descargador", "info falló en ${System.currentTimeMillis() - inicio} ms: ${e.message?.take(300)}")
             throw Exception(errorLegible(e.message))
         }
+        try { archivoInfo(ctx, u).writeText(resp.out) } catch (_: Exception) {}
         var j = JSONObject(resp.out)
         val entradas = j.optJSONArray("entries")
         if (entradas != null && entradas.length() > 0) j = entradas.getJSONObject(0)
-        InfoVideo(
-            url = url,
+        val r = InfoVideo(
+            url = u,
             titulo = j.optString("title").ifBlank { "Video" },
             miniatura = j.optString("thumbnail").ifBlank { null },
             duracion = j.optDouble("duration", 0.0).let { if (it.isNaN()) 0.0 else it },
@@ -51,6 +90,9 @@ object Motor {
             sitio = j.optString("extractor_key"),
             calidades = calidadesDe(j),
         )
+        synchronized(memoria) { memoria[u] = System.currentTimeMillis() to r }
+        Log.i("Descargador", "TIEMPO info ${System.currentTimeMillis() - inicio} ms (${r.sitio}, ${r.calidades.size} calidades)")
+        r
     }
 
     /** Para cada altura estima el peso final (video elegido + mejor audio). */
@@ -99,8 +141,16 @@ object Motor {
         val dir = File(ctx.cacheDir, "descargas/${d.id}")
         dir.deleteRecursively()
         dir.mkdirs()
+        val inicio = System.currentTimeMillis()
         val req = YoutubeDLRequest(d.url)
-        req.addOption("--no-playlist")
+        opcionesComunes(ctx, req)
+        // reutiliza la información ya consultada: la descarga empieza al instante
+        // (si los enlaces vencieron, yt-dlp vuelve a buscar el video solo)
+        val info = archivoInfo(ctx, d.url)
+        if (info.exists() && System.currentTimeMillis() - info.lastModified() < VIGENCIA) {
+            req.addOption("--load-info-json", info.absolutePath)
+        }
+        req.addOption("--concurrent-fragments", "4")
         req.addOption("--no-mtime")
         req.addOption("--windows-filenames")
         req.addOption("-o", dir.absolutePath + "/%(title).120B.%(ext)s")
@@ -131,6 +181,7 @@ object Motor {
             ?: throw Exception("No se encontró el archivo descargado.")
         val uri = guardarEnDescargas(ctx, archivo)
         val res = Triple(uri, archivo.name, archivo.length())
+        Log.i("Descargador", "TIEMPO descarga ${System.currentTimeMillis() - inicio} ms (${archivo.name}, ${archivo.length()} bytes)")
         dir.deleteRecursively()
         res
     }
@@ -175,6 +226,7 @@ object Motor {
         try {
             val r = YoutubeDL.getInstance().updateYoutubeDL(ctx, YoutubeDL.UpdateChannel.STABLE)
             Ajustes.ultimaActualizacion = System.currentTimeMillis()
+            synchronized(memoria) { memoria.clear() }
             if (r == YoutubeDL.UpdateStatus.DONE) "Actualizado a ${version(ctx)}" else "Ya tienes la última versión (${version(ctx)})"
         } catch (e: Exception) {
             "No se pudo actualizar: ${e.message?.take(120)}"

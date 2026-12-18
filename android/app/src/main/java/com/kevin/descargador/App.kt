@@ -1,8 +1,11 @@
 package com.kevin.descargador
 
 import android.app.Application
+import android.util.Log
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,19 +27,31 @@ class App : Application() {
         Ajustes.cargar(this)
         Historial.cargar(this)
         alcance.launch {
+            val inicio = System.currentTimeMillis()
             try {
                 YoutubeDL.getInstance().init(this@App)
                 FFmpeg.getInstance().init(this@App)
                 estadoMotor.value = "listo"
                 motorListo.complete(true)
+                Log.i("Descargador", "TIEMPO motor listo ${System.currentTimeMillis() - inicio} ms")
             } catch (e: Exception) {
                 estadoMotor.value = "No se pudo iniciar el motor: ${e.message}"
                 motorListo.complete(false)
                 return@launch
             }
-            // los sitios cambian seguido: actualizar yt-dlp una vez al día
+            Motor.limpiarInfoVieja(this@App)
+            // precalentar: la primera búsqueda no paga el arranque en frío de Python
+            try {
+                val t = System.currentTimeMillis()
+                YoutubeDL.getInstance().execute(YoutubeDLRequest(emptyList<String>()).apply { addOption("--version") })
+                Log.i("Descargador", "TIEMPO precalentado ${System.currentTimeMillis() - t} ms")
+            } catch (_: Exception) {}
+            // los sitios cambian seguido: actualizar yt-dlp una vez al día,
+            // pero no al abrir (para no competir con la primera búsqueda) ni con descargas en curso
             if (System.currentTimeMillis() - Ajustes.ultimaActualizacion > 24L * 3600 * 1000) {
-                Motor.actualizar(this@App)
+                delay(90_000)
+                while (Historial.lista.value.any { it.activa }) delay(30_000)
+                Log.i("Descargador", Motor.actualizar(this@App))
             }
         }
     }

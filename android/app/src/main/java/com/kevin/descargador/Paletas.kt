@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.util.Log
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -89,13 +90,16 @@ object Ajustes {
                 .putInt("pAcento", p.acento.toArgb()).putInt("pPrincipal", p.principal.toArgb())
         }
         e.apply()
-        if (cambiarIcono.value) Iconos.aplicar(ctx, p)
+        // el ícono NO se cambia ahora: Android cierra la app si se desactiva el acceso con que se abrió.
+        // Se aplica al salir de la app (ver MainActivity).
+        Iconos.pendiente = true
+        Log.i("Descargador", "paleta elegida: ${p.id}")
     }
 
     fun ponerCambiarIcono(ctx: Context, si: Boolean) {
         cambiarIcono.value = si
         prefs.edit().putBoolean("cambiarIcono", si).apply()
-        Iconos.aplicar(ctx, if (si) paleta.value else PALETAS[0])
+        Iconos.pendiente = true
     }
 
     var ultimaActualizacion: Long
@@ -105,15 +109,37 @@ object Ajustes {
 
 /** Cambia el ícono de la app activando el acceso (activity-alias) de la paleta. */
 object Iconos {
-    fun aplicar(ctx: Context, p: Paleta) {
+    @Volatile
+    var pendiente = false
+
+    /** Se llama al salir de la app (Inicio, Recientes o atrás). */
+    fun aplicarPendiente(ctx: Context) {
+        if (!pendiente) return
+        pendiente = false
+        try {
+            aplicar(ctx, if (Ajustes.cambiarIcono.value) Ajustes.paleta.value else PALETAS[0])
+        } catch (e: Exception) {
+            Log.e("Descargador", "no se pudo cambiar el ícono", e)
+        }
+    }
+
+    private fun aplicar(ctx: Context, p: Paleta) {
         val destino = if (PALETAS.any { it.id == p.id }) p.id else masParecida(p).id
         val pm = ctx.packageManager
         fun comp(id: String) = ComponentName(ctx.packageName, "com.kevin.descargador.Icono_$id")
+        fun activo(id: String): Boolean {
+            val st = pm.getComponentEnabledSetting(comp(id))
+            return st == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
+                (st == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && id == PALETAS[0].id)
+        }
+        val cambios = PALETAS.filter { activo(it.id) != (it.id == destino) }
+        if (cambios.isEmpty()) return // ya está el ícono correcto: no tocar nada
         // primero se activa el nuevo, para que la app nunca quede sin ícono
         pm.setComponentEnabledSetting(comp(destino), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
-        PALETAS.filter { it.id != destino }.forEach {
+        PALETAS.filter { it.id != destino && activo(it.id) }.forEach {
             pm.setComponentEnabledSetting(comp(it.id), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
         }
+        Log.i("Descargador", "ícono cambiado a $destino")
     }
 
     private fun masParecida(p: Paleta): Paleta {

@@ -1,0 +1,64 @@
+name: Simulación en celular virtual
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/sim/**", ".github/workflows/simulacion.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  simular:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Compilar APK de prueba
+        working-directory: android
+        run: gradle assembleRelease
+
+      - name: Habilitar aceleración (KVM)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Simular en Android 14
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash .github/sim/simular.sh
+
+      - name: Publicar resultados en la rama "simulacion"
+        if: always()
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd resultados
+          git init -q -b simulacion
+          git -c user.name=simulacion -c user.email=sim@users.noreply.github.com add -A
+          git -c user.name=simulacion -c user.email=sim@users.noreply.github.com commit -qm "Resultados ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git" simulacion
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: resultados-simulacion
+          path: resultados

@@ -20,6 +20,10 @@ import com.kevin.descargador.ui.AppRaiz
 object Compartido {
     val url = mutableStateOf("")
     val pestana = mutableIntStateOf(0)
+
+    /** true si el enlace llegó pegado o compartido: se busca sin esperar. */
+    @Volatile
+    var instantaneo = false
 }
 
 class MainActivity : ComponentActivity() {
@@ -45,6 +49,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // El ícono se cambia solo cuando el usuario sale de la app (si no, Android la cerraría).
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        Iconos.aplicarPendiente(applicationContext)
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) Iconos.aplicarPendiente(applicationContext)
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         recibir(intent)
@@ -53,6 +68,7 @@ class MainActivity : ComponentActivity() {
     private fun recibir(i: Intent?) {
         if (i?.action == Intent.ACTION_SEND) {
             extraerEnlace(i.getStringExtra(Intent.EXTRA_TEXT))?.let {
+                Compartido.instantaneo = true
                 Compartido.url.value = it
                 Compartido.pestana.intValue = 0
             }

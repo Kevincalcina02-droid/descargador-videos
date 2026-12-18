@@ -59,6 +59,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -91,6 +92,9 @@ import com.kevin.descargador.extraerEnlace
 import com.kevin.descargador.mb
 import com.kevin.descargador.plataforma
 import com.kevin.descargador.tiempo
+import com.kevin.descargador.VistaPrevia
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -142,21 +146,46 @@ fun PantallaDescargar() {
     val estadoMotor by App.estadoMotor.collectAsState()
     var url by Compartido.url
     var info by remember { mutableStateOf<InfoVideo?>(null) }
-    var cargando by remember { mutableStateOf(false) }
+    var buscando by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var modo by remember { mutableStateOf("MP4") }
     var elegida by remember { mutableStateOf<String?>(null) }
+    var intento by remember { mutableIntStateOf(0) }
+    var segundos by remember { mutableIntStateOf(0) }
 
-    // buscar el video cuando cambia el enlace (con una pequeña espera)
-    LaunchedEffect(url, estadoMotor) {
+    // 1) vista previa al instante  2) calidades con yt-dlp en segundo plano
+    LaunchedEffect(url, intento) {
         val u = url.trim()
-        if (!u.startsWith("http")) { info = null; error = null; cargando = false; return@LaunchedEffect }
-        if (info?.url == u) return@LaunchedEffect
-        if (estadoMotor != "listo") return@LaunchedEffect
-        delay(400)
-        cargando = true; error = null; info = null; elegida = null
-        try { info = Motor.info(u) } catch (e: Exception) { error = e.message }
-        cargando = false
+        if (!u.startsWith("http")) { info = null; error = null; buscando = false; return@LaunchedEffect }
+        if (info?.url == u && info?.completa == true) return@LaunchedEffect
+        // al escribir a mano se espera un poco; al pegar o compartir, no
+        if (!Compartido.instantaneo) delay(700)
+        Compartido.instantaneo = false
+        error = null; elegida = null
+        Motor.enCache(u)?.let { info = it; buscando = false; return@LaunchedEffect }
+        info = VistaPrevia.basica(u)
+        buscando = true
+        coroutineScope {
+            launch {
+                val p = VistaPrevia.obtener(u)
+                if (info?.completa != true && url.trim() == u) info = p
+            }
+            try {
+                if (App.motorListo.await()) {
+                    val completa = Motor.info(ctx, u)
+                    if (url.trim() == u) info = completa
+                } else error = App.estadoMotor.value
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.message
+            }
+        }
+        buscando = false
+    }
+    LaunchedEffect(buscando) {
+        segundos = 0
+        while (buscando) { delay(1000); segundos++ }
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -186,6 +215,7 @@ fun PantallaDescargar() {
                     .border(1.dp, c.borde, RoundedCornerShape(12.dp))
                     .clickable {
                         val t = portapapeles.getText()?.text
+                        Compartido.instantaneo = true
                         url = extraerEnlace(t) ?: t?.trim() ?: ""
                     },
                 contentAlignment = Alignment.Center,
@@ -193,15 +223,9 @@ fun PantallaDescargar() {
         }
         Spacer(Modifier.height(14.dp))
 
-        when {
-            estadoMotor != "listo" -> Tarjeta(Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (!estadoMotor.startsWith("No se pudo")) CircularProgressIndicator(Modifier.size(22.dp), color = c.principal, strokeWidth = 3.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Text(estadoMotor, color = c.texto)
-                }
-            }
-            url.isBlank() -> Tarjeta(Modifier.fillMaxWidth()) {
+        val actual = info
+        if (url.isBlank() || actual == null) {
+            Tarjeta(Modifier.fillMaxWidth()) {
                 Text("¿Cómo se usa?", color = c.texto, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -209,27 +233,24 @@ fun PantallaDescargar() {
                         "O copia el enlace del video y toca el botón de pegar.",
                     color = c.sub, fontSize = 14.sp, lineHeight = 20.sp,
                 )
-            }
-            cargando -> Tarjeta(Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(120.dp).aspectRatio(16 / 9f).clip(RoundedCornerShape(8.dp)).background(c.tarjeta2))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Box(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp)).background(c.tarjeta2))
-                        Spacer(Modifier.height(8.dp))
-                        Box(Modifier.fillMaxWidth(0.55f).height(12.dp).clip(RoundedCornerShape(6.dp)).background(c.tarjeta2))
-                    }
+                if (estadoMotor != "listo") {
+                    Spacer(Modifier.height(10.dp))
+                    EstadoPequeno(estadoMotor, !estadoMotor.startsWith("No se pudo"))
                 }
-                Spacer(Modifier.height(10.dp))
-                Text("Buscando el video…", color = c.sub, fontSize = 13.sp)
             }
-            error != null -> Tarjeta(Modifier.fillMaxWidth()) {
-                Text(error ?: "", color = Color(0xFFF87171))
-                Spacer(Modifier.height(8.dp))
-                BotonTexto("Reintentar") { val u = url; url = ""; url = u }
-            }
-            info != null -> TarjetaVideo(info!!, modo, { modo = it; elegida = null }, elegida, { elegida = it }) { calidad, etiqueta ->
-                DescargaService.encolar(ctx, info!!, modo, calidad, etiqueta)
+        } else {
+            TarjetaVideo(
+                info = actual, modo = modo, cambiarModo = { modo = it; elegida = null }, elegida = elegida, elegir = { elegida = it },
+                estado = when {
+                    error != null -> null
+                    estadoMotor != "listo" -> "Preparando el motor (solo la primera vez)…"
+                    buscando && !actual.completa -> "Detectando calidades… ${segundos} s" +
+                        if (segundos >= 8) "\nPuedes descargar ya: se elige la mejor calidad disponible." else ""
+                    else -> null
+                },
+                error = error, reintentar = { intento++ },
+            ) { calidad, etiqueta ->
+                DescargaService.encolar(ctx, actual, modo, calidad, etiqueta)
                 Toast.makeText(ctx, "Descargando $modo · $etiqueta", Toast.LENGTH_SHORT).show()
             }
         }
@@ -244,17 +265,34 @@ fun PantallaDescargar() {
     }
 }
 
+@Composable
+private fun EstadoPequeno(texto: String, girando: Boolean) {
+    val c = LocalColores.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (girando) CircularProgressIndicator(Modifier.size(16.dp), color = c.principal, strokeWidth = 2.dp)
+        if (girando) Spacer(Modifier.width(8.dp))
+        Text(texto, color = c.sub, fontSize = 12.sp, lineHeight = 16.sp)
+    }
+}
+
 private data class Opcion(val calidad: String, val etiqueta: String, val sub: String, val marca: String?)
 
 @Composable
 private fun TarjetaVideo(
     info: InfoVideo, modo: String, cambiarModo: (String) -> Unit,
-    elegida: String?, elegir: (String) -> Unit, descargar: (String, String) -> Unit,
+    elegida: String?, elegir: (String) -> Unit,
+    estado: String?, error: String?, reintentar: () -> Unit,
+    descargar: (String, String) -> Unit,
 ) {
     val c = LocalColores.current
     val opciones = if (modo == "MP4") {
-        if (info.calidades.isEmpty()) listOf(Opcion("mejor", "Mejor", "calidad", null))
-        else info.calidades.map { Opcion(it.alto.toString(), "${it.alto}p", if (it.tamano > 0) "~" + mb(it.tamano) else "", if (it.hd) "HD" else null) }
+        when {
+            info.calidades.isNotEmpty() -> info.calidades.map {
+                Opcion(it.alto.toString(), "${it.alto}p", if (it.tamano > 0) "~" + mb(it.tamano) else "", if (it.hd) "HD" else null)
+            }
+            !info.completa -> listOf(1080, 720, 480, 360, 240, 144).map { Opcion("$it", "${it}p", "", if (it >= 720) "HD" else null) }
+            else -> listOf(Opcion("mejor", "Mejor", "calidad", null))
+        }
     } else listOf(320, 192, 128).map { k ->
         Opcion("mp3-$k", "$k kbps", if (info.duracion > 0) "~" + mb((info.duracion * k * 125).toLong()) else "", if (k == 320) "HQ" else null)
     }
@@ -268,8 +306,8 @@ private fun TarjetaVideo(
             Column(Modifier.weight(1f)) {
                 Text(info.titulo, color = c.texto, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(4.dp))
-                Text(listOf(info.autor, tiempo(info.duracion)).filter { it.isNotBlank() }.joinToString(" · "),
-                    color = c.acento, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val sub = listOf(info.autor, tiempo(info.duracion)).filter { it.isNotBlank() }.joinToString(" · ")
+                if (sub.isNotBlank()) Text(sub, color = c.acento, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -285,6 +323,10 @@ private fun TarjetaVideo(
                     contentAlignment = Alignment.Center,
                 ) { Text(t, color = if (activa) c.texto else c.sub, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
             }
+        }
+        if (estado != null) {
+            Spacer(Modifier.height(10.dp))
+            EstadoPequeno(estado, true)
         }
         Spacer(Modifier.height(12.dp))
         // cuadrícula de calidades (3 por fila)
@@ -309,11 +351,20 @@ private fun TarjetaVideo(
             }
             Spacer(Modifier.height(8.dp))
         }
+        if (error != null) {
+            Text(error, color = Color(0xFFF87171), fontSize = 13.sp)
+            BotonTexto("Reintentar", reintentar)
+            Spacer(Modifier.height(4.dp))
+        }
         Spacer(Modifier.height(6.dp))
         Button(
             onClick = { descargar(sel.calidad, sel.etiqueta) },
+            enabled = error == null,
             modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(13.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = c.principal, contentColor = c.sobrePrincipal),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = c.principal, contentColor = c.sobrePrincipal,
+                disabledContainerColor = c.hondo, disabledContentColor = c.sub,
+            ),
         ) {
             Icon(Icons.Filled.Download, null)
             Spacer(Modifier.width(8.dp))
@@ -412,7 +463,7 @@ private fun abrir(ctx: Context, d: Descarga) {
     val u = d.uri ?: return
     try {
         ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(u), Motor.mime(d.nombre ?: ""))
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NO_USER_ACTION))
     } catch (_: ActivityNotFoundException) {
         Toast.makeText(ctx, "No hay una app para abrir este archivo", Toast.LENGTH_SHORT).show()
     } catch (_: Exception) {
@@ -424,7 +475,7 @@ private fun compartir(ctx: Context, d: Descarga) {
     val u = d.uri ?: return
     val i = Intent(Intent.ACTION_SEND).setType(Motor.mime(d.nombre ?: "")).putExtra(Intent.EXTRA_STREAM, Uri.parse(u))
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    ctx.startActivity(Intent.createChooser(i, "Compartir"))
+    ctx.startActivity(Intent.createChooser(i, "Compartir").addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION))
 }
 
 // ======================= Colores y ajustes =======================
@@ -485,7 +536,7 @@ fun PantallaAjustes() {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Cambiar el ícono con la paleta", color = c.texto)
-                    Text("El ícono del teléfono toma estos colores. Puede tardar unos segundos y en algunos teléfonos hay que volver a ponerlo en la pantalla de inicio.",
+                    Text("El ícono cambia cuando sales de la app. En algunos teléfonos hay que volver a ponerlo en la pantalla de inicio.",
                         color = c.sub, fontSize = 12.sp, lineHeight = 16.sp)
                 }
                 Spacer(Modifier.width(8.dp))
