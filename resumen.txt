@@ -1,0 +1,66 @@
+Performing Streamed Install
+Success
+01:50:17 === 1. Abrir la app desde el ícono
+01:50:23 motor listo en 6 s
+01:50:28 OK app abierta: inicio
+01:50:28 === 2. Compartir un video de YouTube
+01:52:31 AVISO YouTube no respondió (puede bloquear servidores de GitHub)
+12-18 01:50:34.134 W/Descargador( 3933): info falló en 5505 ms: ERROR: [youtube] jNQXAC9IVRw: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  for how to manually pass cookies. Also see  https://github.com/yt-dlp/yt-dlp/wiki/Extract
+01:52:33 OK app abierta: info youtube
+01:52:33 === 3. Descargar MP4 de YouTube
+TOCADO 'Descargar MP4' en 176,557
+01:54:41 AVISO descarga YouTube no terminó
+01:54:41 === 4. Video de otro sitio (archivo directo) en MP3
+01:54:45 info sitio genérico en 4 s
+TOCADO 'MP3 · Audio' en 223,277
+TOCADO 'Descargar MP3' en 176,414
+01:54:56 === 5. Cambiar las 8 paletas (con descargas en curso)
+TOCADO 'Colores' en 269,616
+TOCADO 'Rojo gamer' en 253,118
+01:55:04 OK app abierta: paleta Rojo gamer
+TOCADO 'Océano' en 94,180
+01:55:09 OK app abierta: paleta Océano
+TOCADO 'Bosque' en 241,180
+01:55:13 OK app abierta: paleta Bosque
+TOCADO 'Atardecer' en 100,242
+01:55:17 OK app abierta: paleta Atardecer
+TOCADO 'Rosa' en 234,242
+01:55:21 OK app abierta: paleta Rosa
+TOCADO 'Negro' en 89,304
+01:55:25 OK app abierta: paleta Negro
+TOCADO 'Claro' en 234,304
+01:55:29 OK app abierta: paleta Claro
+TOCADO 'Morado GX' en 105,118
+01:55:33 OK app abierta: paleta Morado GX
+TOCADO 'Océano' en 94,180
+01:55:38 OK app abierta: paleta Océano
+01:55:38 === 6. Color personalizado
+TOCADO 'Botón principal' en 137,535
+TOCADO 'Aplicar' en 264,514
+01:55:46 OK app abierta: color personalizado
+01:55:46 === 7. Historial
+TOCADO 'Historial' en 160,616
+01:55:51 descarga MP3 terminada
+01:55:54 === 8. Elegir Océano, salir con Inicio (aquí se cambia el ícono) y volver a abrir
+TOCADO 'Colores' en 269,616
+TOCADO 'Océano' en 94,180
+12-18 01:56:00.363 I/Descargador( 3933): ícono cambiado a oceano
+01:56:09 OK app abierta: reabrir tras cambiar ícono
+01:56:09 === 9. Girar la pantalla
+01:56:13 OK app abierta: horizontal
+01:56:15 OK app abierta: vertical
+01:56:15 === 10. Salir con Atrás y volver
+01:56:24 OK app abierta: reabrir tras Atrás
+01:56:24 === Pantalla de tiempos (Colores)
+TOCADO 'Colores' en 50,52
+01:56:30 === Archivos descargados
+total 376
+-rwxrwx--- 1 u0_a175 media_rw 376936 2026-12-18 01:54 sample-15s.mp3
+01:56:30 === Tiempos medidos por la app
+TIEMPO motor listo 3943 ms
+TIEMPO precalentado 3038 ms
+TIEMPO vista previa 227 ms (YouTube)
+TIEMPO info 3224 ms (Generic, 0 calidades)
+TIEMPO descarga 5757 ms (sample-15s.mp3, 376936 bytes)
+01:56:30 === Errores graves
+cierres inesperados: 0
