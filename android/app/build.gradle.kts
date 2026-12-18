@@ -16,8 +16,15 @@ android {
         targetSdk = 35
         versionCode = numeroVersion
         versionName = "1.0.$numeroVersion"
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+    }
+
+    // un APK por tipo de procesador (más liviano)
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
         }
     }
 
