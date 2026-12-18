@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <canvas id="logo" width="44" height="44" style="width:22px;height:22px"></canvas>
+    <strong>Descargador</strong>
+    <span id="plataforma" class="chip oculto"></span>
+    <button id="abrirTema" class="icono chico" title="Colores">
+      <svg viewBox="0 0 24 24" width="17" height="17"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.8 1.6-1.6 0-.5-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4.1-4-7.6-9-7.6z"/><circle cx="7.5" cy="11" r="1.3" fill="currentColor"/><circle cx="10.5" cy="7" r="1.3" fill="currentColor"/><circle cx="15" cy="7.5" r="1.3" fill="currentColor"/></svg>
+    </button>
+  </header>
+
+  <div id="panelTema" class="oculto">
+    <h3>Colores <button id="cerrarTema" class="enlace">Listo</button></h3>
+    <div class="sub">Elige una paleta. El ícono de la extensión también cambia.</div>
+    <div id="paletas" class="paletas"></div>
+    <div class="propio">
+      <div style="font-weight:600;margin-bottom:4px">Personalizada</div>
+      <label>Fondo <input type="color" id="cFondo"></label>
+      <label>Tarjetas <input type="color" id="cTarjeta"></label>
+      <label>Detalles <input type="color" id="cAcento"></label>
+      <label>Botón principal <input type="color" id="cPrincipal"></label>
+    </div>
+    <div class="vista"><canvas id="vistaIcono" width="48" height="48"></canvas> Así se verá el ícono</div>
+  </div>
+
+  <div class="buscar">
+    <input id="url" type="text" placeholder="Pega el enlace de un video" spellcheck="false" autocomplete="off">
+    <button id="pegar" class="icono" title="Pegar enlace">
+      <svg viewBox="0 0 24 24" width="18" height="18"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 4h6v3H9zM8 5H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2"/></svg>
+    </button>
+  </div>
+
+  <!-- motor apagado / preparando -->
+  <div id="aviso" class="tarjeta aviso oculto">
+    <div id="avisoTitulo" class="avisoTitulo"></div>
+    <div id="avisoTexto" class="sub"></div>
+    <div id="avisoBarra" class="barra oculto"><div></div></div>
+    <button id="reintentar" class="sec oculto">Reintentar</button>
+  </div>
+
+  <!-- tarjeta del video -->
+  <div id="tarjeta" class="tarjeta oculto">
+    <div id="cargando" class="video">
+      <div class="mini esqueleto"></div>
+      <div class="texto"><div class="linea esqueleto"></div><div class="linea corta esqueleto"></div></div>
+    </div>
+    <div id="cargandoTexto" class="sub" style="margin-top:8px">Buscando el video…</div>
+
+    <div id="detalle" class="oculto">
+      <div class="video">
+        <img id="mini" class="mini" alt="" referrerpolicy="no-referrer">
+        <div class="texto">
+          <div id="titulo" class="titulo"></div>
+          <div id="autor" class="sub acento"></div>
+        </div>
+      </div>
+
+      <div class="pestanas">
+        <button id="tabMp4" class="activa">MP4 · Video</button>
+        <button id="tabMp3">MP3 · Audio</button>
+      </div>
+
+      <div id="opciones" class="cuadricula"></div>
+
+      <button id="descargar" class="principal">
+        <svg viewBox="0 0 24 24" width="18" height="18"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg>
+        <span id="textoBoton">Descargar</span>
+      </button>
+      <div id="msg" class="msg"></div>
+    </div>
+
+    <div id="errorInfo" class="msg error oculto"></div>
+  </div>
+
+  <div class="cabecera">
+    <span>DESCARGAS</span>
+    <button id="limpiar" class="enlace">Limpiar</button>
+  </div>
+  <ul id="lista"></ul>
+
+  <footer>
+    <button id="carpeta" class="enlace">
+      <svg viewBox="0 0 24 24" width="15" height="15"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg>
+      Abrir carpeta Descargas
+    </button>
+  </footer>
+
+  <script src="temas.js"></script>
+  <script src="comun.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

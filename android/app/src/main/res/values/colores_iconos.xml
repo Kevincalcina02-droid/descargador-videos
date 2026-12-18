@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_fondo_gx">#39326b</color>
+    <color name="ic_fondo_gamer">#4c1e2a</color>
+    <color name="ic_fondo_oceano">#1a415c</color>
+    <color name="ic_fondo_bosque">#204a30</color>
+    <color name="ic_fondo_atardecer">#52311e</color>
+    <color name="ic_fondo_rosa">#50284a</color>
+    <color name="ic_fondo_noche">#313135</color>
+    <color name="ic_fondo_claro">#6d5dfc</color>
+</resources>
