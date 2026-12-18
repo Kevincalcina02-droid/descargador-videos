@@ -105,11 +105,12 @@ fun Tarjeta(modifier: Modifier = Modifier, contenido: @Composable () -> Unit) {
 }
 
 @Composable
-fun Insignia(texto: String, fondo: Color, color: Color) {
+fun Insignia(texto: String, fondo: Color, color: Color, chica: Boolean = false) {
     Box(
-        Modifier.clip(RoundedCornerShape(6.dp)).background(fondo).padding(horizontal = 7.dp, vertical = 3.dp),
+        Modifier.clip(RoundedCornerShape(5.dp)).background(fondo)
+            .padding(horizontal = if (chica) 5.dp else 7.dp, vertical = if (chica) 1.dp else 3.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(texto, color = color, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold) }
+    ) { Text(texto, color = color, fontSize = if (chica) 9.sp else 11.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 11.sp) }
 }
 
 @Composable

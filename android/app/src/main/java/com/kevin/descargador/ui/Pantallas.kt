@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -338,13 +339,15 @@ private fun TarjetaVideo(
                         Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                             .background(if (es) c.tarjeta2 else c.hondo)
                             .border(1.5.dp, if (es) c.principal else Color.Transparent, RoundedCornerShape(12.dp))
-                            .clickable { elegir(o.calidad) }.padding(vertical = 12.dp),
+                            .clickable { elegir(o.calidad) }.padding(top = 18.dp, bottom = 10.dp),
                     ) {
                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(o.etiqueta, color = c.texto, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                            Text(o.sub.ifBlank { " " }, color = c.sub, fontSize = 12.sp)
+                            Text(o.etiqueta, color = c.texto, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1)
+                            Text(o.sub.ifBlank { " " }, color = c.sub, fontSize = 12.sp, maxLines = 1)
                         }
-                        if (o.marca != null) Box(Modifier.align(Alignment.TopEnd).padding(5.dp)) { Insignia(o.marca, c.principal, c.sobrePrincipal) }
+                        if (o.marca != null) Box(Modifier.align(Alignment.TopEnd).offset(x = (-4).dp, y = (-14).dp)) {
+                            Insignia(o.marca, c.principal, c.sobrePrincipal, chica = true)
+                        }
                     }
                 }
                 repeat(3 - fila.size) { Spacer(Modifier.weight(1f)) }
@@ -368,7 +371,7 @@ private fun TarjetaVideo(
         ) {
             Icon(Icons.Filled.Download, null)
             Spacer(Modifier.width(8.dp))
-            Text("Descargar $modo · ${sel.etiqueta}", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+            Text("Descargar $modo · ${sel.etiqueta}", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, maxLines = 1)
         }
     }
 }
@@ -564,6 +567,16 @@ fun PantallaAjustes() {
                 border = BorderStroke(1.dp, c.borde), shape = RoundedCornerShape(10.dp),
             ) { Text("Buscar actualización") }
             if (estadoAct.isNotBlank()) { Spacer(Modifier.height(6.dp)); Text(estadoAct, color = c.sub, fontSize = 12.sp) }
+        }
+        val tiempos by Motor.tiempos.collectAsState()
+        if (tiempos.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Tarjeta(Modifier.fillMaxWidth()) {
+                Text("Tiempos recientes", color = c.texto, fontWeight = FontWeight.SemiBold)
+                Text("Si algo va lento, envía una captura de esta lista.", color = c.sub, fontSize = 12.sp)
+                Spacer(Modifier.height(6.dp))
+                tiempos.forEach { Text(it, color = c.sub, fontSize = 12.sp, lineHeight = 16.sp) }
+            }
         }
         Spacer(Modifier.height(10.dp))
         Text("Los archivos se guardan en Descargas/DescargadorVideos.\nDescarga solo videos propios o que tengas permiso de guardar.",

@@ -73,11 +73,13 @@ sleep 2; foto 08_historial
 esperar "TIEMPO descarga .*mp3" 120 && log "descarga MP3 terminada" || log "AVISO MP3 no terminó"
 sleep 2; foto 09_historial_final
 
-log "=== 8. Salir con Inicio (aquí se cambia el ícono) y volver a abrir"
+log "=== 8. Elegir Océano, salir con Inicio (aquí se cambia el ícono) y volver a abrir"
+tocar "Colores"
+tocar "Océano"
 adb shell input keyevent KEYCODE_HOME
 sleep 4
-adb shell dumpsys package $PKG | grep -A12 "enabledComponents" | tee -a $R
 grep "ícono cambiado" $OUT/logcat.txt | tail -1 | tee -a $R
+adb shell cmd package query-activities -a android.intent.action.MAIN -c android.intent.category.LAUNCHER | grep -o "$PKG/[.A-Za-z_]*" | sort -u | sed 's/^/acceso activo: /' | tee -a $R
 adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 > /dev/null
 sleep 5; foto 10_reabierta; vivo "reabrir tras cambiar ícono"
 
@@ -93,6 +95,11 @@ adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell input keyevent KEYCODE_BACK; sleep 3
 adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 > /dev/null
 sleep 5; vivo "reabrir tras Atrás"; foto 12_final
+
+log "=== Pantalla de tiempos (Colores)"
+tocar "Colores"
+adb shell input swipe 160 550 160 100 300; sleep 1; adb shell input swipe 160 550 160 100 300; sleep 1
+foto 13_tiempos
 
 log "=== Archivos descargados"
 adb shell ls -l /sdcard/Download/DescargadorVideos/ | tee -a $R

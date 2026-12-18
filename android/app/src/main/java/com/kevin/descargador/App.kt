@@ -34,6 +34,7 @@ class App : Application() {
                 estadoMotor.value = "listo"
                 motorListo.complete(true)
                 Log.i("Descargador", "TIEMPO motor listo ${System.currentTimeMillis() - inicio} ms")
+                Motor.anotar("Motor listo en ${String.format("%.1f s", (System.currentTimeMillis() - inicio) / 1000.0)}")
             } catch (e: Exception) {
                 estadoMotor.value = "No se pudo iniciar el motor: ${e.message}"
                 motorListo.complete(false)
@@ -45,6 +46,7 @@ class App : Application() {
                 val t = System.currentTimeMillis()
                 YoutubeDL.getInstance().execute(YoutubeDLRequest(emptyList<String>()).apply { addOption("--version") })
                 Log.i("Descargador", "TIEMPO precalentado ${System.currentTimeMillis() - t} ms")
+                Motor.anotar("Arranque de yt-dlp: ${String.format("%.1f s", (System.currentTimeMillis() - t) / 1000.0)}")
             } catch (_: Exception) {}
             // los sitios cambian seguido: actualizar yt-dlp una vez al día,
             // pero no al abrir (para no competir con la primera búsqueda) ni con descargas en curso

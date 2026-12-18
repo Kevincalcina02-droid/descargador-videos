@@ -32,6 +32,16 @@ data class InfoVideo(
 /** Envoltorio sobre yt-dlp (incluido en la app). */
 object Motor {
 
+    /** Últimos tiempos medidos (se muestran en Colores → Motor) */
+    val tiempos = kotlinx.coroutines.flow.MutableStateFlow<List<String>>(emptyList())
+
+    fun anotar(texto: String) {
+        val hora = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
+        tiempos.value = (listOf("$hora  $texto") + tiempos.value).take(12)
+    }
+
+    private fun seg(ms: Long) = String.format("%.1f s", ms / 1000.0)
+
     // Información ya consultada (válida 3 horas): evita repetir la búsqueda
     private val memoria = object : LinkedHashMap<String, Pair<Long, InfoVideo>>(16, 0.75f, true) {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Pair<Long, InfoVideo>>?) = size > 30
@@ -75,6 +85,7 @@ object Motor {
             YoutubeDL.getInstance().execute(req)
         } catch (e: Exception) {
             Log.w("Descargador", "info falló en ${System.currentTimeMillis() - inicio} ms: ${e.message?.take(300)}")
+            anotar("${plataforma(u).ifBlank { "Sitio" }}: falló en ${seg(System.currentTimeMillis() - inicio)}")
             throw Exception(errorLegible(e.message))
         }
         try { archivoInfo(ctx, u).writeText(resp.out) } catch (_: Exception) {}
@@ -92,6 +103,7 @@ object Motor {
         )
         synchronized(memoria) { memoria[u] = System.currentTimeMillis() to r }
         Log.i("Descargador", "TIEMPO info ${System.currentTimeMillis() - inicio} ms (${r.sitio}, ${r.calidades.size} calidades)")
+        anotar("${r.sitio}: calidades en ${seg(System.currentTimeMillis() - inicio)}")
         r
     }
 
@@ -182,6 +194,7 @@ object Motor {
         val uri = guardarEnDescargas(ctx, archivo)
         val res = Triple(uri, archivo.name, archivo.length())
         Log.i("Descargador", "TIEMPO descarga ${System.currentTimeMillis() - inicio} ms (${archivo.name}, ${archivo.length()} bytes)")
+        anotar("Descarga ${d.formato} ${d.etiqueta}: ${seg(System.currentTimeMillis() - inicio)} (${mb(archivo.length())})")
         dir.deleteRecursively()
         res
     }
@@ -237,6 +250,9 @@ object Motor {
         val s = (m ?: "").lines().lastOrNull { it.contains("ERROR") } ?: (m ?: "")
         val b = s.lowercase()
         return when {
+            "not a bot" in b || "confirm you" in b ->
+                "YouTube pidió comprobar que no eres un robot. Espera unos minutos o cambia de red (Wi-Fi / datos) y reintenta."
+            "age" in b && "sign in" in b -> "Este video tiene restricción de edad y YouTube pide iniciar sesión."
             "sign in" in b || "login" in b || "cookies" in b -> "El sitio pide iniciar sesión para este video."
             "unsupported url" in b -> "Ese enlace no es compatible o no contiene un video."
             "private" in b -> "El video es privado."
