@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -66,8 +67,7 @@ func exe(n string) string {
 	return n
 }
 
-func rutaYtdlp() string { return filepath.Join(dirBin, exe("yt-dlp")) }
-func rutaDeno() string  { return filepath.Join(dirBin, exe("deno")) }
+func rutaDeno() string { return filepath.Join(dirBin, exe("deno")) }
 
 func rutaFfmpeg() string {
 	propio := filepath.Join(dirBin, exe("ffmpeg"))
@@ -176,26 +176,9 @@ func urlFfmpegWindows() (string, error) {
 func preparar() {
 	err := func() error {
 		os.MkdirAll(dirBin, 0755)
-		// 1) yt-dlp
-		if !existe(rutaYtdlp()) {
-			n := "yt-dlp_linux"
-			switch runtime.GOOS {
-			case "windows":
-				n = "yt-dlp.exe"
-			case "darwin":
-				n = "yt-dlp_macos"
-			}
-			if err := bajar("https://github.com/yt-dlp/yt-dlp/releases/latest/download/"+n, rutaYtdlp(), "Bajando yt-dlp"); err != nil {
-				return fmt.Errorf("yt-dlp: %w", err)
-			}
-			os.Chmod(rutaYtdlp(), 0755)
-		} else if st, err := os.Stat(filepath.Join(dirBin, "actualizado.txt")); err != nil || time.Since(st.ModTime()) > 24*time.Hour {
-			os.WriteFile(filepath.Join(dirBin, "actualizado.txt"), []byte(time.Now().String()), 0644)
-			prep.set("Buscando actualizaciones de yt-dlp…", 0)
-			c := exec.Command(rutaYtdlp(), "-U")
-			ocultar(c)
-			out, _ := c.CombinedOutput()
-			log.Printf("actualización yt-dlp: %s", strings.TrimSpace(string(out)))
+		// 1) yt-dlp (versión descomprimida: arranca más rápido en cada búsqueda)
+		if err := instalarYtdlpSiFalta(); err != nil {
+			return fmt.Errorf("yt-dlp: %w", err)
 		}
 		// 2) Deno (YouTube lo exige)
 		if !existe(rutaDeno()) {
@@ -219,6 +202,12 @@ func preparar() {
 		if rutaFfmpeg() == "" {
 			if !esWin {
 				return errors.New("instala ffmpeg con el gestor de paquetes de tu sistema")
+			}
+			// primero el ffmpeg liviano (pocos MB); si no se puede, el completo
+			if err := bajarFfmpegLiviano(filepath.Join(dirBin, "ffmpeg.exe"), "Bajando ffmpeg"); err == nil {
+				return nil
+			} else {
+				log.Printf("ffmpeg liviano no disponible, se usa el completo: %v", err)
 			}
 			u, err := urlFfmpegWindows()
 			if err != nil {
@@ -247,6 +236,13 @@ func preparar() {
 		return
 	}
 	prep.Listo, prep.Paso, prep.Porcentaje = true, "Listo", 100
+	// mantenimiento en segundo plano: no hace esperar ni corta descargas
+	debug.FreeOSMemory()
+	go func() {
+		actualizarYtdlpDiario()
+		aliviarFfmpeg()
+		debug.FreeOSMemory() // devolver a Windows la memoria usada al descomprimir
+	}()
 }
 
 // ---------------- llamadas a yt-dlp ----------------
@@ -266,13 +262,15 @@ func argsBase(cookies string) []string {
 	return a
 }
 
-func comando(args ...string) *exec.Cmd {
-	c := exec.Command(rutaYtdlp(), args...)
+// Devuelve el comando y una función que se llama al terminar (libera las herramientas).
+func comando(args ...string) (*exec.Cmd, func()) {
+	ruta, soltar := usarHerramientas()
+	c := exec.Command(ruta, args...)
 	c.Env = append(os.Environ(),
 		"PATH="+dirBin+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"PYTHONIOENCODING=utf-8", "PYTHONUTF8=1")
 	ocultar(c)
-	return c
+	return c, soltar
 }
 
 func errorLegible(s string) string {
@@ -494,7 +492,8 @@ func ejecutar(t *Trabajo, url, calidad, cookies, destino string) {
 	}
 	a = append(a, "--", url)
 
-	c := comando(a...)
+	c, soltar := comando(a...)
+	defer soltar()
 	var errBuf bytes.Buffer
 	c.Stderr = &errBuf
 	out, _ := c.StdoutPipe()
@@ -621,10 +620,11 @@ func rutas() *http.ServeMux {
 		}
 		a := append(argsBase(d["cookies"]), "-J", "--extractor-args", "youtube:skip=translated_subs", "--", u)
 		var errBuf bytes.Buffer
-		c := comando(a...)
+		c, soltar := comando(a...)
 		c.Stderr = &errBuf
 		inicio := time.Now()
 		out, err := c.Output()
+		soltar()
 		log.Printf("info en %v: %s", time.Since(inicio).Round(time.Millisecond), u)
 		if err != nil {
 			jsonR(w, 400, map[string]string{"error": errorLegible(errBuf.String())})
@@ -702,12 +702,19 @@ func rutas() *http.ServeMux {
 		trabajosMu.Lock()
 		t := trabajos[r.PathValue("id")]
 		trabajosMu.Unlock()
-		if t == nil || t.Estado != "listo" {
+		if t == nil {
 			http.NotFound(w, r)
 			return
 		}
-		w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''"+escaparNombre(t.Nombre))
-		http.ServeFile(w, r, t.archivo)
+		t.Lock()
+		archivo, nombre, listo := t.archivo, t.Nombre, t.Estado == "listo"
+		t.Unlock()
+		if !listo || archivo == "" || !existe(archivo) {
+			http.NotFound(w, r) // ya se entregó y se liberó
+			return
+		}
+		w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''"+escaparNombre(nombre))
+		http.ServeFile(w, r, archivo)
 	})
 	// controles solo desde este mismo computador
 	m.HandleFunc("POST /api/red", func(w http.ResponseWriter, r *http.Request) {
@@ -735,6 +742,27 @@ func rutas() *http.ServeMux {
 			url = fmt.Sprintf("http://%s:%d", ipLocal(), puertoRed)
 		}
 		jsonR(w, 200, map[string]string{"red": url})
+	})
+	m.HandleFunc("POST /api/liberar", func(w http.ResponseWriter, r *http.Request) {
+		if !esLocal(r) {
+			http.Error(w, "solo local", 403)
+			return
+		}
+		id := leer(r)["id"]
+		trabajosMu.Lock()
+		t := trabajos[id]
+		trabajosMu.Unlock()
+		if t != nil {
+			t.Lock()
+			temp := filepath.Join(dirApp, "temp") + string(os.PathSeparator)
+			if t.archivo != "" && strings.HasPrefix(t.archivo, temp) {
+				os.RemoveAll(filepath.Dir(t.archivo))
+				log.Printf("temporal liberado: %s", t.Nombre)
+				t.archivo = ""
+			}
+			t.Unlock()
+		}
+		jsonR(w, 200, map[string]string{})
 	})
 	m.HandleFunc("POST /api/abrir-carpeta", func(w http.ResponseWriter, r *http.Request) {
 		if !esLocal(r) {
@@ -803,11 +831,11 @@ func motorEncendido() bool {
 	return true
 }
 
-// Se apaga solo tras 45 minutos sin uso y sin descargas en curso.
+// Se apaga solo tras 10 minutos sin uso y sin descargas en curso.
 func apagadoPorInactividad() {
 	for range time.Tick(time.Minute) {
 		actividadMu.Lock()
-		quieto := time.Since(ultimaActividad) > 45*time.Minute
+		quieto := time.Since(ultimaActividad) > 10*time.Minute
 		actividadMu.Unlock()
 		if !quieto {
 			continue

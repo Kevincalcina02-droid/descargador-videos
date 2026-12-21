@@ -75,10 +75,31 @@ function revisar() {
   }).catch(function () { revisando = false; setTimeout(revisar, 4000); });
 }
 
+// Cuando el navegador terminó de guardar el archivo, el motor borra su copia temporal
+// (así el video no ocupa espacio dos veces). No enciende el motor si está apagado.
+var porDescarga = {};
+function liberar(jobId) {
+  fetch(MOTOR + "/api/liberar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: jobId }) })
+    .catch(function () {});
+}
+chrome.downloads.onChanged.addListener(function (d) {
+  if (d.state && d.state.current === "complete" && porDescarga[d.id]) {
+    liberar(porDescarga[d.id]);
+    delete porDescarga[d.id];
+  }
+});
+
 // Pasa el archivo terminado al gestor de descargas del navegador (carpeta Descargas)
 function entregarArchivo(id) {
   chrome.downloads.download({ url: MOTOR + "/api/archivo/" + id, conflictAction: "uniquify" }, function (did) {
     var err = chrome.runtime.lastError;
+    if (did) {
+      porDescarga[did] = id;
+      // por si terminó antes de que llegara este aviso (archivos chicos)
+      chrome.downloads.search({ id: did }, function (r) {
+        if (r && r[0] && r[0].state === "complete") { liberar(id); delete porDescarga[did]; }
+      });
+    }
     modificarHistorial(function (h) {
       h.forEach(function (x) {
         if (x.id !== id) return;

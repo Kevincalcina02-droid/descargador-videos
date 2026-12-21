@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Descargador de videos",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Descarga videos de YouTube, Instagram, X, TikTok, Facebook y más de 1000 sitios con un clic.",
   "permissions": [
     "contextMenus",
