@@ -1,0 +1,62 @@
+name: Compilar ffmpeg liviano
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/ffmpeg/**", ".github/workflows/ffmpeg.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  ffmpeg:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Herramientas
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mingw-w64 nasm ffmpeg > /dev/null
+          pip install -q yt-dlp
+
+      - name: Compilar versión de prueba (Linux)
+        run: bash .github/ffmpeg/compilar.sh linux
+
+      - name: Probar con yt-dlp
+        run: bash .github/ffmpeg/probar.sh compilacion-linux/ffmpeg-ligero-linux
+
+      - name: Compilar para Windows (mismas opciones)
+        run: bash .github/ffmpeg/compilar.sh windows
+
+      - name: Probar el .exe de Windows con Wine
+        continue-on-error: true
+        run: |
+          sudo dpkg --add-architecture i386 && sudo apt-get update -qq
+          sudo apt-get install -y -qq wine64 > /dev/null || sudo apt-get install -y -qq wine > /dev/null
+          export WINEDEBUG=-all
+          W=$(command -v wine64 || command -v wine)
+          F=compilacion-windows/ffmpeg-ligero-win64.exe
+          $W $F -hide_banner -version | head -1
+          ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25 -t 4 -c:v libx264 -preset ultrafast v.mp4
+          ffmpeg -loglevel error -f lavfi -i sine=f=440 -t 4 -c:a libopus a.webm
+          $W $F -loglevel error -i v.mp4 -i a.webm -map 0:v -map 1:a -c copy -movflags +faststart u.mp4
+          $W $F -loglevel error -i a.webm -vn -c:a libmp3lame -b:a 192k s.mp3
+          echo "unido: $(ffprobe -v error -show_entries stream=codec_name -of csv=p=0 u.mp4 | tr '\n' ' ')"
+          echo "mp3:   $(ffprobe -v error -show_entries stream=codec_name -of csv=p=0 s.mp3)"
+
+      - name: Tamaño
+        run: ls -la compilacion-*/ffmpeg-ligero-* && sha256sum compilacion-windows/ffmpeg-ligero-win64.exe | tee compilacion-windows/ffmpeg-ligero-win64.exe.sha256
+
+      - name: Publicar en la versión "herramientas"
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: herramientas
+          name: Herramientas del motor (PC)
+          make_latest: false
+          body: ffmpeg liviano para el motor de la extensión (solo unir audio y video, MP3 y HLS). No hay que descargarlo a mano.
+          files: |
+            compilacion-windows/ffmpeg-ligero-win64.exe
+            compilacion-windows/ffmpeg-ligero-win64.exe.sha256
